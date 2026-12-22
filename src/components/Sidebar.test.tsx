@@ -23,6 +23,33 @@ function renderDiscordSidebar(scope: Parameters<typeof Sidebar>[0]["scope"] = "a
   return { onScopeChange, navigation: within(screen.getByRole("complementary", { name: "Chat navigation" })) };
 }
 
+it.each(["never_replied", "empty"] as const)("limits Telegram categories by the full chat count for %s", state => {
+  const chat: ChatSummary = {
+    ...lifecycleChats[0], archived: true, conversationState: state,
+    capabilities: { ...lifecycleChats[0].capabilities, role: "owner" }
+  };
+  const onSelectChat = vi.fn();
+  const sidebar = (count: number) => <Sidebar chats={[...Array<ChatSummary>(count - 1).fill(chat), { ...chat, title: "Visible chat" }]}
+    selectedChatId={null} scope="all" chatQuery="Visible chat" accountLabel="Ada Example" provider="telegram"
+    pendingRemovalChatIds={new Set()} onChatQueryChange={() => {}} onSelectChat={onSelectChat} onScopeChange={() => {}}
+    onOpenSettings={() => {}} onOpenSources={() => {}} />;
+  const { rerender } = render(sidebar(1000));
+  const scopes = within(screen.getByRole("navigation", { name: "Chat scopes" }));
+  const categories = [state === "empty" ? "Empty" : "No reply sent", "Admin access", "Archive"];
+  for (const name of categories) expect(scopes.getByRole("button", { name: name + " 1000" })).toBeEnabled();
+  expect(scopes.queryByText(/1,000 conversations/)).not.toBeInTheDocument();
+
+  rerender(sidebar(1001));
+  for (const name of categories) {
+    const category = scopes.getByRole("button", { name: name + " 1001" });
+    expect(category).toBeDisabled();
+    expect(category).toHaveAccessibleDescription(/1,000 conversations/);
+  }
+  expect(scopes.getByRole("button", { name: "All chats 1001" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: /Visible chat/ }));
+  expect(onSelectChat).toHaveBeenCalledOnce();
+});
+
 it("keeps all chats available when a single server exceeds the category query bound", () => {
   const channels = Array.from({ length: 1001 }, () => chats[1]);
   render(<Sidebar chats={channels} selectedChatId={null} scope="all" chatQuery="" accountLabel="Ada Example" provider="discord"

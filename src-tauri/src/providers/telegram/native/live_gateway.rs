@@ -1128,9 +1128,6 @@ impl LiveGateway {
             let items = self
                 .privacy_search(request, generation, &mut completion)
                 .await?;
-            if completion == SearchCompletion::Complete && items.len() >= request.limit {
-                completion = SearchCompletion::ResultLimit;
-            }
             return Ok(SearchPage {
                 items,
                 next_cursor: None,
@@ -1738,6 +1735,11 @@ impl LiveGateway {
                     let Some(message) = message? else { continue };
                     matched_message_ids.insert((chat_id, message.message_id));
                     matches.push(message);
+                    // Remember overflow before either trim can hide it. Keep scanning
+                    // for newer matches and let incomplete history take precedence.
+                    if matches.len() > request.limit && *completion == SearchCompletion::Complete {
+                        *completion = SearchCompletion::ResultLimit;
+                    }
                     if matches.len() > request.limit.saturating_mul(2) {
                         matches.sort_by_key(|message| std::cmp::Reverse(message.sent_at));
                         matches.truncate(request.limit);
@@ -4932,6 +4934,61 @@ mod tests {
             assert!(result.next_cursor.is_none());
             assert_search_is_read_only(&script);
             script.assert_drained();
+        });
+    }
+
+    #[test]
+    fn privacy_scan_reports_only_actual_overflow_even_after_intermediate_trimming() {
+        tauri::async_runtime::block_on(async {
+            for (count, missing_chat, expected) in [
+                (1, false, SearchCompletion::Complete),
+                (2, false, SearchCompletion::ResultLimit),
+                (3, false, SearchCompletion::ResultLimit),
+                (3, true, SearchCompletion::Incomplete),
+            ] {
+                let (gateway, script, _directory) = scripted_gateway();
+                if missing_chat {
+                    let mut first = focused_search_page("");
+                    first["chat_id"] = json!(1100);
+                    script.respond(
+                        first,
+                        json!({"@type":"error","code":404,"message":"UNAVAILABLE"}),
+                    );
+                }
+                let messages: Vec<_> = (1..=count)
+                    .map(|id| {
+                        raw_text_message(
+                            1101,
+                            id,
+                            1_700_000_000 + id,
+                            true,
+                            false,
+                            42,
+                            "person@example.invalid",
+                        )
+                    })
+                    .collect();
+                script.respond(
+                    focused_search_page(""),
+                    json!({"messages": messages, "next_from_message_id": 0}),
+                );
+                for id in 1..=count {
+                    script.respond(focused_properties(id), focused_reach());
+                }
+                let mut request = search_request("");
+                request.chat_ids = if missing_chat {
+                    vec![1100, 1101]
+                } else {
+                    vec![1101]
+                };
+                request.privacy_scan = true;
+                request.limit = 1;
+                let page = gateway.search_result(&request).await.unwrap();
+                assert_eq!(page.completion, expected, "match count {count}");
+                assert_eq!(page.items.len(), 1);
+                assert_eq!(page.items[0].message_id, count);
+                script.assert_drained();
+            }
         });
     }
 

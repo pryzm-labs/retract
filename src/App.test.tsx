@@ -1,7 +1,7 @@
 import { fixtureContext, fixtureRef, fixtureChatId, fixtureMessageId } from "./demo";
 import { testId, testJob } from "./test/v2-fixtures";
 import { providerKey, uuid } from "./providers/identity";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@retract/api";
 import App from "./App";
@@ -58,6 +58,38 @@ describe("Retract desktop UI", () => {
     expect(search).toHaveBeenCalledTimes(calls);
     expect(screen.getByText("No messages in this scope")).toBeVisible();
     expect(screen.queryByText(sample.messages[0].preview)).not.toBeInTheDocument();
+  });
+
+  it("stops a Telegram category search when a refresh takes it over 1,000 chats", async () => {
+    const snapshot = await api.snapshot(fixtureContext);
+    const chats = Array.from({ length: 1001 }, (_, index) => {
+      const key = String(index + 1);
+      return { ...snapshot.chats[0], id: fixtureChatId(key), ref: fixtureRef("conversation", key), archived: index < 1000 };
+    });
+    const updated = { ...chats[1000], archived: true };
+    const job = syntheticJob("refresh", "running", { dirtyRefs: [updated.ref] });
+    vi.spyOn(api, "bootstrapSnapshot").mockResolvedValue(snapshot);
+    vi.spyOn(api, "snapshot").mockResolvedValue({ ...snapshot, chats, recentJobs: [job] });
+    vi.spyOn(api, "jobs").mockResolvedValue([{ ...job, status: "completed" }]);
+    vi.spyOn(api, "refreshChats").mockResolvedValue([updated]);
+    const search = vi.spyOn(api, "search").mockResolvedValue({ messages: [], returned: 0, truncated: false, completion: "complete" });
+    const flushSearch = () => act(() => vi.advanceTimersByTimeAsync(150));
+    const lastConversations = () => search.mock.lastCall?.[0].conversations;
+    vi.useFakeTimers();
+    render(<App />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.change(screen.getByLabelText("Find a chat"), { target: { value: "nonmatching" } });
+    fireEvent.click(screen.getByRole("button", { name: "Archive 1000" }));
+    await flushSearch();
+    expect(lastConversations()).toHaveLength(1000);
+    search.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(700));
+    await flushSearch();
+    expect(search).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/1,000 conversations/);
+    fireEvent.click(screen.getByRole("button", { name: "All chats 1001" }));
+    await flushSearch();
+    expect(lastConversations()).toEqual([]);
   });
 
   it.each(["resolve", "reject"])("focused ignores stale query %s after a newer filter search", async outcome => {

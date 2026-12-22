@@ -12,7 +12,7 @@ import { SourceSetupDialog } from "./components/SourceSetupDialog";
 import { ImpactPanel } from "./components/ImpactPanel";
 import { messageKey, ResultsList } from "./components/ResultsList";
 import { type ContentFilter, contentKindsForFilter, type DateFilter, SearchToolbar } from "./components/SearchToolbar";
-import { type ChatScope, Sidebar } from "./components/Sidebar";
+import { categoryFilters, categoryLimitMessage, type ChatScope, maxCategoryConversations, Sidebar } from "./components/Sidebar";
 import type {
   AppSnapshot,
   CatalogProgress,
@@ -279,29 +279,20 @@ export default function App() {
 
   const scopedChatIds = useMemo(() => {
     if (selectedChatId !== null) return chats.filter(chat => refKey(chat.ref) === selectedChatId).map(chat => chat.ref);
-    if (scope === "admin") {
-      return chats
-        .filter((chat) => chat.capabilities.role !== "member")
-        .map((chat) => chat.ref);
-    }
-    if (scope === "unanswered") return chats.filter((chat) => chat.conversationState === "never_replied").map((chat) => chat.ref);
-    if (scope === "empty") return chats.filter((chat) => chat.conversationState === "empty").map((chat) => chat.ref);
-    if (scope === "archive") return chats.filter((chat) => chat.archived).map((chat) => chat.ref);
-    if (scope === "direct") return chats.filter((chat) => chat.discordNavigation?.category === "direct").map((chat) => chat.ref);
-    if (scope === "servers") return chats.filter((chat) => chat.discordNavigation?.category === "server").map((chat) => chat.ref);
-    if (scope === "other") return chats.filter((chat) => chat.discordNavigation?.category === "other").map((chat) => chat.ref);
-    return [];
+    return scope === "all" ? [] : chats.filter(categoryFilters[scope]).map(chat => chat.ref);
   }, [chats, scope, selectedChatId]);
 
   const dateBounds = useMemo(() => searchDateBounds(dateFilter), [dateFilter]);
   const emptySearchScope = (selectedChatId !== null || scope !== "all") && scopedChatIds.length === 0;
+  const categoryTooLarge = scopedChatIds.length > maxCategoryConversations;
 
   useEffect(() => {
     if (!snapshot?.context || snapshot.identity.state !== "ready" || syncingCatalog || snapshot.catalog.phase !== "ready") return;
     setResults({ messages: [], returned: 0, truncated: false, completion: "complete" });
     setSearchError(null);
     setSearching(false);
-    if (emptySearchScope) return;
+    // A catalog refresh can grow the active category after it was selected.
+    if (emptySearchScope || categoryTooLarge) return;
     const context = snapshot.context;
     const capturedEpoch = epoch.current;
     let disposed = false;
@@ -334,7 +325,7 @@ export default function App() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [snapshot, query, scopedChatIds, emptySearchScope, contentFilter, direction, dateBounds, excludePinned, privacyScan, searchVersion, syncingCatalog]);
+  }, [snapshot, query, scopedChatIds, emptySearchScope, categoryTooLarge, contentFilter, direction, dateBounds, excludePinned, privacyScan, searchVersion, syncingCatalog]);
 
   const hasActiveJobs = jobs.some(job => job.status === "queued" || job.status === "running");
   const pendingRemovalChatIds = settlingRemovalChatIds;
@@ -845,8 +836,8 @@ export default function App() {
           privacyScan={privacyScan}
           truncated={results.truncated}
           completion={results.completion}
-          searchError={searchError}
-          onRetry={() => setSearchVersion(value => value + 1)}
+          searchError={categoryTooLarge ? categoryLimitMessage : searchError}
+          onRetry={categoryTooLarge ? undefined : () => setSearchVersion(value => value + 1)}
           onToggle={toggleMessage}
           onToggleAll={toggleAll}
         />
