@@ -1140,7 +1140,7 @@ impl LiveGateway {
         let kinds = self.chat_kinds.read().await.clone();
         let mut mapped = Vec::new();
         let mut seen = HashSet::new();
-        let candidates = self
+        let mut candidates: Vec<_> = self
             .raw_search(request, generation, &mut completion)
             .await?
             .into_iter()
@@ -1149,7 +1149,16 @@ impl LiveGateway {
                 let message_id = value_i64(raw.get("id")).unwrap_or_default();
                 seen.insert((chat_id, message_id)) && raw_message_matches(raw, request, &kinds)
             })
-            .take(request.limit);
+            .collect();
+        // TDLib returns normal and secret hits separately. Choose the newest
+        // matches across both streams before spending the hydration budget.
+        if candidates.len() > request.limit {
+            candidates.sort_by_cached_key(|raw| std::cmp::Reverse(value_i64(raw.get("date"))));
+            candidates.truncate(request.limit);
+            if completion == SearchCompletion::Complete {
+                completion = SearchCompletion::ResultLimit;
+            }
+        }
         let hydration = stream::iter(candidates)
             .map(|raw| async move { self.map_message_for_search(&raw, Some(generation)).await })
             .buffered(MESSAGE_MAPPING_CONCURRENCY);
@@ -1162,9 +1171,6 @@ impl LiveGateway {
         }
         self.ensure_current_search(generation)?;
         mapped.sort_by_key(|message| std::cmp::Reverse(message.sent_at));
-        if completion == SearchCompletion::Complete && mapped.len() >= request.limit {
-            completion = SearchCompletion::ResultLimit;
-        }
         Ok(SearchPage {
             items: mapped,
             next_cursor: None,
@@ -1280,7 +1286,7 @@ impl LiveGateway {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             if next.is_empty() {
-                break;
+                return Ok(messages);
             }
             if next == offset || !seen_offsets.insert(next.to_owned()) {
                 *completion = SearchCompletion::Incomplete;
@@ -1330,7 +1336,7 @@ impl LiveGateway {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             if next.is_empty() {
-                break;
+                return Ok(messages);
             }
             if next == offset || !seen_offsets.insert(next.to_owned()) {
                 *completion = SearchCompletion::Incomplete;
@@ -1380,7 +1386,7 @@ impl LiveGateway {
             append_raw_messages(&mut messages, &response);
             let next = value_i64(response.get("next_from_message_id")).unwrap_or(0);
             if next == 0 {
-                break;
+                return Ok(messages);
             }
             if next == from_message_id || !seen_cursors.insert(next) {
                 *completion = SearchCompletion::Incomplete;
@@ -4845,6 +4851,52 @@ mod tests {
     #[test]
     fn focused_ordinary_hydration_is_concurrent_and_bounded() {
         tauri::async_runtime::block_on(focused_hydration_bounded_case(false));
+    }
+
+    #[test]
+    fn terminal_candidate_page_at_the_budget_is_complete() {
+        tauri::async_runtime::block_on(async {
+            let (gateway, script, _directory) = scripted_gateway();
+            let messages: Vec<_> = (1..=100)
+                .map(|id| raw_text_message(1101, id, 1_700_000_000 + id, true, true, 42, "match"))
+                .collect();
+            script.respond(
+                focused_search_page(""),
+                json!({"messages": messages, "next_from_message_id": 0}),
+            );
+            let mut request = search_request("");
+            request.chat_ids = vec![1101];
+            request.exclude_pinned = true;
+            let page = gateway.search_result(&request).await.unwrap();
+            assert!(page.items.is_empty());
+            assert_eq!(page.completion, SearchCompletion::Complete);
+            script.assert_drained();
+        });
+    }
+
+    #[test]
+    fn newest_secret_match_is_included_before_limiting_hydration() {
+        tauri::async_runtime::block_on(async {
+            let (gateway, script, _directory) = scripted_gateway();
+            gateway
+                .chat_kinds
+                .write()
+                .await
+                .extend([(1101, ChatKind::Direct), (1102, ChatKind::Secret)]);
+            let older = raw_text_message(1101, 1, 1_700_000_001, true, false, 42, "match");
+            let newer = raw_text_message(1102, 2, 1_700_000_002, true, false, 42, "match");
+            script.respond(json!({"@type":"searchMessages","chat_list":null,"query":"match","offset":"","limit":100,"filter":null,"chat_type_filter":null,"min_date":0,"max_date":0}),
+                json!({"messages":[older],"next_offset":""}));
+            script.respond(json!({"@type":"searchSecretMessages","chat_id":0,"query":"match","offset":"","limit":100,"filter":null}),
+                json!({"messages":[newer],"next_offset":""}));
+            respond_with_reach(&script, 1102, 2, DeletionReach::Everyone);
+            let mut request = search_request("match");
+            request.limit = 1;
+            let page = gateway.search_result(&request).await.unwrap();
+            assert_eq!(page.items[0].message_id, 2);
+            assert_eq!(page.completion, SearchCompletion::ResultLimit);
+            script.assert_drained();
+        });
     }
 
     #[test]

@@ -219,6 +219,10 @@ impl DiscordIdentityClient for IdentityClient {
     }
 }
 
+pub(super) fn test_session() -> DiscordSessionOwner {
+    owner(OWNER).0
+}
+
 fn owner(client_id: &str) -> (DiscordSessionOwner, Arc<MemoryStore>) {
     let store = Arc::new(MemoryStore::default());
     let client = Arc::new(IdentityClient {

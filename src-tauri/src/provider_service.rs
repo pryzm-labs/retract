@@ -30,7 +30,7 @@ struct SearchAdmissions {
 }
 
 pub(crate) struct SearchFlight {
-    raw: Value,
+    query: SearchRequest,
     context: ActiveContext,
     changes: tokio::sync::watch::Receiver<u64>,
     generation: u64,
@@ -172,7 +172,7 @@ impl ProviderService {
             .and_then(|payload| payload.remove("searchToken"))
             .map(decode::<SearchToken>)
             .transpose()?;
-        let request: CommandRequest<SearchRequest> = decode(raw.clone())?;
+        let request: CommandRequest<SearchRequest> = decode(raw)?;
         self.check(&request.context)?;
         if request.payload.limit == 0 || request.payload.limit > 10_000 {
             return Err(safe(ErrorCode::UnsupportedSchema));
@@ -180,7 +180,7 @@ impl ProviderService {
         let changes = self.search_generation.subscribe();
         let generation = self.admit_search(&request.context, token, false)?;
         Ok(SearchFlight {
-            raw,
+            query: request.payload,
             context: request.context,
             changes,
             generation,
@@ -189,7 +189,7 @@ impl ProviderService {
 
     pub(crate) async fn run_search(&self, flight: SearchFlight) -> Result<Value, SafeError> {
         let SearchFlight {
-            raw,
+            query,
             context,
             mut changes,
             generation,
@@ -198,7 +198,7 @@ impl ProviderService {
             return Err(safe(ErrorCode::SearchCancelled));
         }
         let changed = changes.changed();
-        let search = self.active("search", raw);
+        let search = self.search(&context, query);
         futures_util::pin_mut!(changed, search);
         match futures_util::future::select(changed, search).await {
             futures_util::future::Either::Left(_) => Err(safe(ErrorCode::SearchCancelled)),
@@ -211,6 +211,43 @@ impl ProviderService {
             }
         }
     }
+
+    async fn search(
+        &self,
+        context: &ActiveContext,
+        query: SearchRequest,
+    ) -> Result<Value, SafeError> {
+        let provider = self.registration(context).await?;
+        let validator = provider
+            .payload_validator()
+            .map_err(|_| safe(ErrorCode::UnsupportedSchema))?;
+        self.check(context)?;
+        validate_refs(
+            context,
+            &query.conversations,
+            validator.as_ref(),
+            Some(ResourceKind::Conversation),
+        )?;
+        let page = provider
+            .application_query()
+            .map_err(|_| safe(ErrorCode::UnsupportedSchema))?
+            .search_filtered(context, query)
+            .await?;
+        self.check(context)?;
+        for item in &page.items {
+            item.validate(&context.scope)
+                .map_err(|_| safe(ErrorCode::ScopeMismatch))?;
+            validator
+                .validate_resource(&item.resource)
+                .map_err(|_| safe(ErrorCode::UnsupportedSchema))?;
+        }
+        encode(CommandResponse {
+            contract_version: 2,
+            context: context.clone(),
+            payload: page,
+        })
+    }
+
     pub fn check(&self, expected: &ActiveContext) -> Result<(), SafeError> {
         let actual = self
             .context()
@@ -374,32 +411,6 @@ impl ProviderService {
                 self.check(&context)?;
                 self.validate_jobs(&context, &snapshot.recent_jobs)?;
                 encode(snapshot)?
-            }
-            "search" => {
-                let query: SearchRequest = decode(request.payload)?;
-                validate_refs(
-                    &context,
-                    &query.conversations,
-                    validator.as_ref(),
-                    Some(ResourceKind::Conversation),
-                )?;
-                if query.limit == 0 || query.limit > 10_000 {
-                    return Err(safe(ErrorCode::UnsupportedSchema));
-                }
-                let page = provider
-                    .application_query()
-                    .map_err(|_| safe(ErrorCode::UnsupportedSchema))?
-                    .search_filtered(&context, query)
-                    .await?;
-                self.check(&context)?;
-                for item in &page.items {
-                    item.validate(&context.scope)
-                        .map_err(|_| safe(ErrorCode::ScopeMismatch))?;
-                    validator
-                        .validate_resource(&item.resource)
-                        .map_err(|_| safe(ErrorCode::UnsupportedSchema))?;
-                }
-                encode(page)?
             }
             "refresh" => {
                 let request: RefreshRequest = decode(request.payload)?;

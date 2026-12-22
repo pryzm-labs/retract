@@ -139,6 +139,27 @@ describe("connection bootstrap and replacement recovery", () => {
       : ["get_bootstrap_snapshot_v2", "get_connection_settings_v2"]);
   });
 
+  it("shows a safe X import error on first launch and clears it on a cancelled retry", async () => {
+    let attempts = 0;
+    vi.mocked(invoke).mockImplementation(async command => {
+      const envelope = (payload: unknown) => ({ contractVersion: 2, context: null, payload });
+      if (command === "get_bootstrap_snapshot_v2") return structuredClone(bootstrap.setup);
+      if (command === "get_connection_settings_v2") return envelope({ ...lifecycle.connectionSettings, setupComplete: false, apiId: null, apiHashConfigured: false });
+      if (command === "get_discord_import_v2") return envelope({ active: false, progress: null, importScope: null, retryAvailable: false, failureCode: null, warningDetails: [], sources: [] });
+      if (command === "start_x_import_v2" && ++attempts === 1) throw new Error("private-zip-sentinel");
+      if (command === "start_x_import_v2") return envelope({ scope: null });
+      throw new Error("Unexpected command");
+    });
+    render(<App />);
+    const button = await screen.findByRole("button", { name: /Import X archive/ });
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t import the X archive");
+    expect(screen.queryByText(/private-zip-sentinel/)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("opens first-run onboarding from the actual serialized setup bootstrap", async () => {
     vi.mocked(invoke).mockImplementation(async command => {
       if (command === "get_bootstrap_snapshot_v2") return structuredClone(bootstrap.setup);

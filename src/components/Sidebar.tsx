@@ -21,6 +21,8 @@ import { Avatar, RoleIcon, roleLabel } from "./common";
 
 export type ChatScope = "all" | "unanswered" | "empty" | "admin" | "archive" | "direct" | "servers" | "other";
 
+const maxCategoryConversations = 1000;
+
 interface SidebarProps {
   chats: ChatSummary[];
   selectedChatId: string | null;
@@ -63,7 +65,8 @@ export function Sidebar({
       .some(value => value?.toLowerCase().includes(lowered));
   });
   const directCount = chats.filter(chat => chat.discordNavigation?.category === "direct").length;
-  const serverCount = new Set(chats.filter(chat => chat.discordNavigation?.category === "server").map(chat => chat.discordNavigation?.groupId ?? chat.discordNavigation?.groupLabel ?? refKey(chat.ref))).size;
+  const serverChats = chats.filter(chat => chat.discordNavigation?.category === "server");
+  const serverCount = new Set(serverChats.map(chat => chat.discordNavigation?.groupId ?? chat.discordNavigation?.groupLabel ?? refKey(chat.ref))).size;
   const unclassifiedCount = chats.filter(chat => chat.discordNavigation?.category === "other").length;
 
   return (
@@ -86,9 +89,11 @@ export function Sidebar({
       <nav className="scope-nav" aria-label="Chat scopes">
         <ScopeButton icon={<Inbox />} label="All chats" count={chats.length} active={scope === "all" && selectedChatId === null} onClick={() => { onScopeChange("all"); onSelectChat(null); }} />
         {provider === "discord" ? <>
-          <ScopeButton icon={<MessagesSquare />} label="Direct messages" count={directCount} active={scope === "direct" && selectedChatId === null} onClick={() => { onScopeChange("direct"); onSelectChat(null); }} />
-          <ScopeButton icon={<Server />} label="Servers" count={serverCount} active={scope === "servers" && selectedChatId === null} onClick={() => { onScopeChange("servers"); onSelectChat(null); }} />
-          <ScopeButton icon={<CircleHelp />} label="Unclassified" count={unclassifiedCount} active={scope === "other" && selectedChatId === null} onClick={() => { onScopeChange("other"); onSelectChat(null); }} />
+          <ScopeButton icon={<MessagesSquare />} label="Direct messages" count={directCount} disabled={directCount > maxCategoryConversations} active={scope === "direct" && selectedChatId === null} onClick={() => { onScopeChange("direct"); onSelectChat(null); }} />
+          <ScopeButton icon={<Server />} label="Servers" count={serverCount} disabled={serverChats.length > maxCategoryConversations} active={scope === "servers" && selectedChatId === null} onClick={() => { onScopeChange("servers"); onSelectChat(null); }} />
+          <ScopeButton icon={<CircleHelp />} label="Unclassified" count={unclassifiedCount} disabled={unclassifiedCount > maxCategoryConversations} active={scope === "other" && selectedChatId === null} onClick={() => { onScopeChange("other"); onSelectChat(null); }} />
+          {Math.max(directCount, serverChats.length, unclassifiedCount) > maxCategoryConversations &&
+            <small id="category-limit">For categories over 1,000 conversations, search All chats or choose a single conversation.</small>}
         </> : <><ScopeButton
           icon={<MessageCircleOff />}
           label="No reply sent"
@@ -219,11 +224,13 @@ function conversationLabel(chat: ChatSummary): string | null {
   return null;
 }
 
-function ScopeButton({ icon, label, count, active, onClick }: { icon: React.ReactElement<{ size?: number }>; label: string; count: number; active: boolean; onClick: () => void }) {
+function ScopeButton({ icon, label, count, active, onClick, disabled }: { disabled?: boolean; icon: React.ReactElement<{ size?: number }>; label: string; count: number; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       className={`scope-button ${active ? "is-active" : ""}`}
+      disabled={disabled}
+      aria-describedby={disabled ? "category-limit" : undefined}
       aria-label={`${label} ${count}`}
       onClick={onClick}
     >

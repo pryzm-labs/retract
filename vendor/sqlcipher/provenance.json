@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "selection": {
-    "rustBinding": "rusqlite 0.42.0",
+    "rustBinding": "rusqlite 0.43.0",
     "defaultFeatures": false,
     "features": [
       "bundled-sqlcipher-vendored-openssl"
@@ -9,9 +9,9 @@
   },
   "cargoPackages": {
     "rusqlite": {
-      "version": "0.42.0",
-      "checksum": "a4edff0039f148731aee2fd80f76dbfeb12d204ab3d1c544838d34e02151049b",
-      "vcsRevision": "812d63147ebea21c9c3de4db9e556f2e4e9f8161"
+      "version": "0.43.0",
+      "checksum": "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba",
+      "vcsRevision": "43326c07c018323d9c0ed0b7cd68c35f5b9a3c28"
     },
     "libsqlite3-sys": {
       "version": "0.40.0",

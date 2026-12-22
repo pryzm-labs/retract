@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -81,6 +81,7 @@ impl ReqwestDiscordIdentityClient {
     fn new() -> Result<Self, AppError> {
         let client = reqwest::Client::builder()
             .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(15))
             .user_agent("Retract/0.1")
             .build()
@@ -173,7 +174,11 @@ impl Default for DiscordSessionData {
     }
 }
 
+type AccountLimits = Arc<tokio::sync::Mutex<super::http::RateLimits>>;
+
 pub(crate) struct DiscordSessionOwner {
+    // A replacement workspace must observe the same account's outstanding 429s.
+    rate_limits: Mutex<HashMap<String, AccountLimits>>,
     data: Mutex<DiscordSessionData>,
     restore_attempts: Mutex<HashSet<String>>,
     identity_client: Arc<dyn DiscordIdentityClient>,
@@ -200,9 +205,19 @@ impl DiscordSessionOwner {
         Self {
             data: Mutex::new(DiscordSessionData::default()),
             restore_attempts: Mutex::new(HashSet::new()),
+            rate_limits: Mutex::default(),
             identity_client,
             credential_store,
         }
+    }
+
+    pub(super) fn rate_limits(&self, account_id: &str) -> AccountLimits {
+        self.rate_limits
+            .lock()
+            .unwrap()
+            .entry(account_id.to_owned())
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn status(&self) -> DiscordSessionStatus {

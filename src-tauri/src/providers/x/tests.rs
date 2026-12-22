@@ -3,7 +3,7 @@ use crate::persistence::archive::{
     ArchiveKey, ArchiveOwner, ArchiveSearch, ArchiveStore, NewArchiveImport,
 };
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::Arc;
 
 const ARCHIVE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -34,7 +34,7 @@ fn authored_archive_import_search_and_replay() {
                 let owner = owner.clone();
                 tokio::task::spawn_blocking(move || {
                     let file = std::fs::File::open(ARCHIVE).unwrap();
-                    import_file(file, &owner, &AtomicBool::new(false))
+                    import_file(file, &owner, &ImportControl::default())
                 })
             };
             let service = owner.open().await.unwrap();
@@ -134,7 +134,7 @@ fn multipart_fixture_reopens_with_posts_from_every_part() {
                     "/test-fixtures/x-archive/multipart.zip"
                 ))
                 .unwrap();
-                import_file(file, &owner, &AtomicBool::new(false))
+                import_file(file, &owner, &ImportControl::default())
             })
         };
         let scope = run().await.unwrap().unwrap();
@@ -237,7 +237,17 @@ fn rejects_executable_trailing_script_and_wrong_profile() {
                 .unwrap();
         assert!(read_posts(&mut inventory).is_err());
     };
+    for account in [
+        r#"window.YTD.account.part0 = [[{"accountId":"123","username":"fixture"}]]"#,
+        r#"window.YTD.account.part0 = [{"account":["123","fixture"]}]"#,
+    ] {
+        rejects(&[
+            ("data/account.js", account.as_bytes()),
+            ("data/tweets.js", b"window.YTD.tweets.part0 = []"),
+        ]);
+    }
     for malformed in [
+        r#"window.YTD.tweets.part0 = [{"tweet":["123",null,"fixture","Fri Jan 02 03:04:05 +0000 2026",false,null]}]"#,
         "window.YTD.tweets.part0 = [];globalThis.mutate()",
         "window.YTD.tweets.part1 = []",
         "window.YTD.tweets.part0 = function(){}",
@@ -303,12 +313,6 @@ fn multipart_enforces_contiguous_names_matching_wrappers_and_json_framing() {
 
 #[test]
 fn multipart_visits_two_digit_parts_numerically_and_stops_when_cancelled() {
-    struct Cancel(AtomicBool);
-    impl discord_archive::Cancellation for Cancel {
-        fn is_cancelled(&self) -> bool {
-            self.0.load(std::sync::atomic::Ordering::Relaxed)
-        }
-    }
     let mut entries = vec![("data/account.js".to_owned(), ACCOUNT_JS.to_vec())];
     for n in (0..12).rev() {
         let name = if n == 0 {
@@ -327,7 +331,7 @@ fn multipart_visits_two_digit_parts_numerically_and_stops_when_cancelled() {
             .map(|(n, b)| (n.as_str(), b.as_slice()))
             .collect::<Vec<_>>(),
     );
-    let cancel = Cancel(AtomicBool::new(false));
+    let cancel = ImportControl::default();
     let mut inventory = discord_archive::ArchiveInventory::inspect(
         std::io::Cursor::new(zip),
         Default::default(),
@@ -339,7 +343,7 @@ fn multipart_visits_two_digit_parts_numerically_and_stops_when_cancelled() {
     let result = parser::visit_posts(&mut inventory, &layout.parts, |post| {
         visited.push(post.id_str);
         if visited.len() == 11 {
-            cancel.0.store(true, std::sync::atomic::Ordering::Relaxed);
+            cancel.cancel();
         }
         Ok(())
     });
@@ -400,7 +404,7 @@ fn multipart_late_failures_keep_staged_posts_out_of_ready_sources() {
                 import_file(
                     std::fs::File::open(path).unwrap(),
                     &importing,
-                    &AtomicBool::new(false),
+                    &ImportControl::default(),
                 )
             })
             .await

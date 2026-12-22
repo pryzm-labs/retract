@@ -249,6 +249,71 @@ fn rate_limit_preserves_full_delays_and_rounds_up_fractional_milliseconds() {
 }
 
 #[test]
+fn reviewed_requests_do_not_follow_redirects() {
+    let (result, _) = run_verify(
+        "307 Temporary Redirect",
+        &[("Location", "/different-message")],
+        "",
+    );
+    assert_eq!(result, Err(DiscordDeleteError::Permanent));
+}
+
+#[test]
+fn reopening_an_account_preserves_its_rate_limits_only() {
+    let (base, server) = server(
+        "429 Too Many Requests",
+        &[],
+        r#"{"retry_after":600,"global":true}"#,
+    );
+    let session = super::session_tests::test_session();
+    let client = || {
+        DiscordDeleteClient::for_test_with_limits(&base, session.rate_limits("9007199254741001"))
+    };
+    let cancelled = AtomicBool::new(false);
+    runtime().block_on(async {
+        let result = client()
+            .unwrap()
+            .verify_owned(
+                "9007199254741101",
+                "1985931830091579393",
+                "9007199254741001",
+                &binding(),
+                TOKEN,
+                &cancelled,
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(DiscordDeleteError::RateLimited { global: true, .. })
+        ));
+        server.join().unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let reopened = client().unwrap();
+        assert!(matches!(
+            reopened
+                .check_rate_limit("9007199254741102", &cancelled)
+                .await,
+            Err(DiscordDeleteError::RateLimited { global: true, .. })
+        ));
+        let other = DiscordDeleteClient::for_test_with_limits(
+            &base,
+            session.rate_limits("9007199254741002"),
+        )
+        .unwrap();
+        other
+            .check_rate_limit("9007199254741102", &cancelled)
+            .await
+            .unwrap();
+        tokio::time::advance(Duration::from_secs(300)).await;
+        reopened
+            .check_rate_limit("9007199254741102", &cancelled)
+            .await
+            .unwrap();
+    });
+}
+
+#[test]
 fn rate_limit_blocks_requests_past_the_wait_ceiling_then_rechecks_the_reviewed_message() {
     for global in [false, true] {
         let (base, server) = scripted_server(vec![

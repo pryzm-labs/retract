@@ -1,6 +1,9 @@
 //! Inert parsing of numbered YTD post arrays in ZIP inventory order-independent form.
 use discord_archive::{ArchiveError as Error, ArchiveInventory, EntryIndex};
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor, value::MapAccessDeserializer},
+};
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read, Seek},
@@ -11,6 +14,25 @@ const MIB: u64 = 1024 * 1024;
 const MAX_PARTS: usize = 32;
 const MAX_RAW_ROW: u64 = 2 * MIB;
 
+// A derived struct also accepts positional arrays. Require named fields
+// without buffering a second copy of the row or losing duplicate-key checks.
+struct Object<T>(T);
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct Named<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Named<T> {
+            type Value = Object<T>;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        input.deserialize_map(Named(std::marker::PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Account {
     #[serde(rename = "accountId")]
@@ -19,12 +41,12 @@ pub(super) struct Account {
 }
 #[derive(Deserialize)]
 struct AccountRow {
-    account: Account,
+    account: Object<Account>,
 }
 
 #[derive(Deserialize)]
 struct TweetRow {
-    tweet: Post,
+    tweet: Object<Post>,
 }
 #[derive(Deserialize)]
 pub(super) struct Post {
@@ -116,17 +138,21 @@ pub(super) fn inspect<R: Read + Seek>(
     if parts.is_empty() || !parts.keys().copied().eq(0..parts.len()) {
         return Err(Error::UnsupportedProfile);
     }
-    let [account]: [AccountRow; 1] = member(
+    let [
+        Object(AccountRow {
+            account: Object(account),
+        }),
+    ]: [Object<AccountRow>; 1] = member(
         inventory,
         account.ok_or(Error::UnsupportedProfile)?,
         b"window.YTD.account.part0 = ",
         MAX_ACCOUNT,
     )?;
-    if !valid_id(&account.account.id) || !valid_name(&account.account.username) {
+    if !valid_id(&account.id) || !valid_name(&account.username) {
         return Err(Error::InvalidProfile);
     }
     Ok(Layout {
-        account: account.account,
+        account,
         parts: parts.into_values().collect(),
     })
 }
@@ -189,7 +215,7 @@ pub(super) fn visit_posts<R: Read + Seek>(
                     if row.limit() == 0 {
                         return Err(Error::LimitExceeded);
                     }
-                    let post = result.map_err(|_| Error::InvalidJson)?.tweet;
+                    let post = result.map_err(|_| Error::InvalidJson)?.tweet.0;
                     if !valid_id(&post.id_str)
                         || post.id.as_ref().is_some_and(|id| id != &post.id_str)
                     {

@@ -40,7 +40,7 @@ Retract helps a user revoke history that Telegram or Discord still permits the m
 - Discord archive search does not require a live token. Remediation requires a verified token whose `/users/@me` ID exactly matches the selected archive owner; a live response cannot add targets beyond exact owner-authored archive locators.
 - Discord tokens are memory-only by default. Keychain persistence is explicit opt-in; forget and shutdown clear the in-process value, and no credential is returned to the webview or stored in a plan/job.
 - Automatic browser capture never reads an existing profile. Only a bounded non-Bot/non-Bearer `Authorization` value observed on an HTTPS `discord.com/api` request is accepted; cookies, passwords, response bodies, other headers, and protocol events are not retained.
-- Discord deletion serializes each channel, limits cross-channel concurrency, paces the account, honors server retry deadlines and stops work for unsupported waits, and retries network/5xx ambiguity only a bounded number of times. Exhaustion is uncertain, never confirmed.
+- Discord identity and cleanup clients reject redirects. Cleanup retry deadlines stay in memory per account across workspace changes and expire with the process. Discord deletion serializes each channel, limits cross-channel concurrency, paces the account, honors server retry deadlines and stops work for unsupported waits, and retries network/5xx ambiguity only a bounded number of times. Exhaustion is uncertain, never confirmed.
 
 ## Encrypted archive backend boundary
 

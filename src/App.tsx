@@ -340,7 +340,7 @@ export default function App() {
   const pendingRemovalChatIds = settlingRemovalChatIds;
   useEffect(() => {
     const context = snapshot?.context;
-    if (!hasActiveJobs || !context) return;
+    if (!hasActiveJobs || !context || syncingCatalog) return;
     const capturedEpoch = epoch.current;
     let disposed = false, pending = false;
     let tracked = new Set(jobs.filter(job => job.status === "queued" || job.status === "running").map(job => job.id));
@@ -371,7 +371,7 @@ export default function App() {
       finally { pending = false; }
     }, 700);
     return () => { disposed = true; window.clearInterval(interval); };
-  }, [hasActiveJobs, snapshot?.context, refreshAffectedChatsInBackground]);
+  }, [hasActiveJobs, snapshot?.context, refreshAffectedChatsInBackground, syncingCatalog]);
 
   useEffect(() => {
     const context = snapshot?.context;
@@ -775,7 +775,7 @@ export default function App() {
           </article>)}
         {results.truncated && <p>Showing a limited set of matches. Refine your search.</p>}
       </section></main>
-      <aside className="impact-panel"><h2>Archive coverage</h2><p>Search post and reply text from this export. Some results may quote other people. Remote deletion is unavailable.</p></aside>
+      <aside className="impact-panel"><h2>Archive coverage</h2><p>Search post and reply text from this export. Some results may quote other people. Remote deletion is unavailable. To remove a post, find it on X by date and text, then review and delete it there.</p></aside>
       {sourceDialog}
       {settingsDialog}
     </div>;

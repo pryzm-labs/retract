@@ -35,7 +35,7 @@ Provider-native IDs remain typed strings inside provider locators. The UI receiv
 
 Telegram publishes usable context only after authenticated `getMe` verification and durable identity mapping. Discord archive search needs no live token; cleanup requires `/users/@me` to match the archive owner exactly. Source activation constructs and bootstraps a candidate before retiring the previous workspace, so a failed open leaves the old workspace usable.
 
-The backend checks contract version, scope, generation, resource references and closed payload schemas. Stale search, polling, settings and targeted-refresh results cannot replace another context. A dirty conversation refresh resolves only matching-scope conversations instead of reloading the entire catalog. Read-only startup reconciliation can rediscover an advancing context with bounded retries; it never repeats a save, credential submission or destructive action.
+Search admission decodes each request once. Execution rechecks the context and validates references before querying the provider. The backend checks contract version, scope, generation, resource references and closed payload schemas. Stale search, polling, settings and targeted-refresh results cannot replace another context. A dirty conversation refresh resolves only matching-scope conversations instead of reloading the entire catalog. Read-only startup reconciliation can rediscover an advancing context with bounded retries; it never repeats a save, credential submission or destructive action.
 
 ## Reviewed cleanup
 
@@ -52,7 +52,7 @@ Raw remediation is not a production escape hatch. The webview cannot mint plans 
 
 Selected-message cleanup rechecks each frozen ID immediately before deletion and after waits, with at most 100 IDs from one chat per batch. Everyone-scoped cleanup never falls back to self-only deletion. Local history removal is a separate reviewed effect. Cleanup precedes leaving: use whole-history revoke where available, otherwise eligible all-participant messages for an authorized admin or eligible outgoing messages for a member. Permanently dissolving an owned group remains a separate critical action.
 
-Catalog/search preserve normal and secret-chat semantics, pinned protection, media/album handling and hidden selections. Secret-chat availability is limited to history known by the local session. Privacy scans follow valid continuation cursors even when TDLib omits converted messages from a page; approximate totals and unsupported link previews do not define completeness.
+Catalog/search preserve normal and secret-chat semantics, pinned protection, media/album handling and hidden selections. Ordinary search compares timestamps across the retrieved normal and secret candidates before limiting message hydration. Secret-chat availability is limited to history known by the local session. Privacy scans follow valid continuation cursors even when TDLib omits converted messages from a page; approximate totals and unsupported link previews do not define completeness.
 
 ### Discord
 
@@ -60,11 +60,11 @@ The import coordinator retains the selected regular-file descriptor, validates i
 
 Release builds accept browser-neutral, one-way manual token submission; memory-only sessions are the default and Keychain persistence is opt-in. The backend never returns a saved token to the webview. Browser-debug capture is development-only synthetic compatibility code, not a supported release sign-in method.
 
-Cleanup freezes exact owner-authored archive channel/message IDs. Before each deletion, the live author, channel and message IDs, timestamp, text and ordered attachment filenames must match the reviewed archive evidence. Attachments with identical names cannot be distinguished by this check; live responses cannot discover or add targets. Requests serialize per channel, use bounded cross-channel concurrency/account pacing and honor bounded server delays. Success or exact absence completes a target; permission/authentication failures are explicit, and exhausted network ambiguity remains uncertain. Remote deletion does not remove the local archive or original ZIP.
+Cleanup freezes exact owner-authored archive channel/message IDs. Before each deletion, the live author, channel and message IDs, timestamp, text and ordered attachment filenames must match the reviewed archive evidence. Attachments with identical names cannot be distinguished by this check; live responses cannot discover or add targets. Requests serialize per channel, use bounded cross-channel concurrency/account pacing and honor server retry deadlines. The session owner keeps channel and global retry deadlines per account across workspace changes for the lifetime of the app. Success or exact absence completes a target; permission/authentication failures are explicit, and exhausted network ambiguity remains uncertain. Remote deletion does not remove the local archive or original ZIP.
 
 ### X
 
-The X adapter streams bounded single-part and multipart post archives using the ZIP inventory and the shared encrypted archive worker. Its scoped account feed supports offline post search and privacy findings. It registers no live connection or remediation port. The source picker opens the file in Rust and the webview receives scoped records.
+X import cancellation signals the parser and the active storage session, including its final pre-commit check. A cancellation after commit cannot undo a published import. The X adapter streams bounded single-part and multipart post archives using the ZIP inventory and the shared encrypted archive worker. Its scoped account feed supports offline post search and privacy findings. It registers no live connection or remediation port. The source picker opens the file in Rust and the webview receives scoped records.
 
 ## Compatibility and verification
 
