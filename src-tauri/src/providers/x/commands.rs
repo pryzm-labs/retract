@@ -21,7 +21,7 @@ pub(crate) struct Imports {
     active: Mutex<Option<ActiveImport>>,
 }
 struct ActiveImport {
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<super::ImportControl>,
     picker: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -32,7 +32,7 @@ impl Imports {
     }
     fn cancel(&self) {
         if let Some(active) = self.active.lock().unwrap().as_mut() {
-            active.cancel.store(true, Ordering::Release);
+            active.cancel.cancel();
             if let Some(sender) = active.picker.take() {
                 let _ = sender.send(());
             }
@@ -85,7 +85,7 @@ async fn import_with_picker(
         .try_lock_owned()
         .map_err(|_| safe(ErrorCode::PermissionChanged))?;
     let (cancel_picker, cancelled) = tokio::sync::oneshot::channel();
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(super::ImportControl::default());
     {
         let mut active = runtime.x_imports.active.lock().unwrap();
         if runtime.x_imports.closed.load(Ordering::Acquire) {

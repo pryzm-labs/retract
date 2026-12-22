@@ -387,3 +387,46 @@ fn lifecycle_real_query_ports_survive_restart_retry_and_source_removal() {
         service.shutdown().await;
     });
 }
+
+#[test]
+fn x_cancellation_before_publication_keeps_staged_posts_hidden() {
+    use super::ArchiveKey;
+    use std::sync::atomic::AtomicUsize;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().canonicalize().unwrap().join("archive.db");
+    let cancel = Arc::new(crate::providers::x::ImportControl::default());
+    let signal = cancel.clone();
+    let owner = Arc::new(ArchiveOwner::with_opener(move || {
+        let mut store = ArchiveStore::open(
+            db.clone(),
+            ArchiveKey::new([0x42; 32]),
+            crate::providers::archive::application_validators(),
+        )?;
+        let count = AtomicUsize::new(0);
+        let signal = signal.clone();
+        store.before_commit = Some(Box::new(move || {
+            // Registration, one batch, then the Ready transaction.
+            if count.fetch_add(1, Ordering::Relaxed) == 2 {
+                signal.cancel();
+            }
+        }));
+        Ok(store)
+    }));
+    runtime().block_on(async {
+        let worker = owner.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let file = std::fs::File::open(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/test-fixtures/x-archive/authored.zip"
+            ))
+            .unwrap();
+            crate::providers::x::import_file(file, &worker, &cancel)
+        })
+        .await
+        .unwrap();
+        let sources = owner.open().await.unwrap().ready_sources().await.unwrap();
+        owner.shutdown().await;
+        assert_eq!(result, Err(ArchiveError::Cancelled));
+        assert!(sources.is_empty());
+    });
+}

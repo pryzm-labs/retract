@@ -6,7 +6,7 @@ mod parser;
 #[cfg(test)]
 mod tests;
 pub(crate) use application::build_connection;
-pub(crate) use import::import_file;
+pub(crate) use import::{ImportControl, import_file};
 
 use crate::{
     error::AppError,

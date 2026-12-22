@@ -8,16 +8,39 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-struct Cancel<'a>(&'a AtomicBool);
-impl Cancellation for Cancel<'_> {
+#[derive(Default)]
+pub(crate) struct ImportControl {
+    cancelled: AtomicBool,
+    session: Mutex<Option<ImportCancellation>>,
+}
+impl Cancellation for ImportControl {
     fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.cancelled.load(Ordering::Acquire)
     }
 }
-impl Cancel<'_> {
+impl ImportControl {
+    pub(crate) fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Some(signal) = self.session.lock().unwrap().as_ref() {
+            signal.cancel();
+        }
+    }
+
+    fn bind(&self, session: &ImportSession) {
+        let mut bound = self.session.lock().unwrap();
+        let signal = session.cancellation_signal();
+        if self.is_cancelled() {
+            signal.cancel();
+        }
+        *bound = Some(signal);
+    }
+
     fn check(&self) -> Result<(), ArchiveError> {
         if self.is_cancelled() {
             Err(ArchiveError::Cancelled)
@@ -29,9 +52,8 @@ impl Cancel<'_> {
 pub(crate) fn import_file(
     mut file: File,
     owner: &ArchiveOwner,
-    cancelled: &AtomicBool,
+    cancel: &ImportControl,
 ) -> Result<Scope, ArchiveError> {
-    let cancel = Cancel(cancelled);
     cancel.check()?;
     let initial = FileIdentity::read(&file).ok_or(ArchiveError::InvalidRecord)?;
     let limits = ArchiveLimits {
@@ -42,14 +64,14 @@ pub(crate) fn import_file(
     if initial.size > limits.max_archive_bytes {
         return Err(ArchiveError::LimitExceeded);
     }
-    let fingerprint = digest_file(&mut file, initial.size, &cancel)?;
+    let fingerprint = digest_file(&mut file, initial.size, cancel)?;
     let parse_error = |error| match error {
         discord_archive::ArchiveError::Cancelled => ArchiveError::Cancelled,
         discord_archive::ArchiveError::LimitExceeded => ArchiveError::LimitExceeded,
         _ => ArchiveError::InvalidRecord,
     };
     let mut inventory =
-        ArchiveInventory::inspect(&mut file, limits, &cancel).map_err(parse_error)?;
+        ArchiveInventory::inspect(&mut file, limits, cancel).map_err(parse_error)?;
     let parser::Layout { account, parts } = parser::inspect(&mut inventory).map_err(parse_error)?;
     let multipart = parts.len() > 1;
     let runtime = tokio::runtime::Handle::current();
@@ -86,6 +108,7 @@ pub(crate) fn import_file(
         }
         ImportDisposition::Start => resolution.session.ok_or(ArchiveError::StorageFailure)?,
     };
+    cancel.bind(&session);
     let observed_at = resolution.checkpoint.observed_at;
     let staged = (|| {
         let actor = resource(&scope, ResourceKind::Actor, &account.id);
@@ -197,7 +220,7 @@ pub(crate) fn import_file(
     drop(inventory);
     let result = staged.and_then(|()| {
         cancel.check()?;
-        if digest_file(&mut file, initial.size, &cancel)? != fingerprint
+        if digest_file(&mut file, initial.size, cancel)? != fingerprint
             || initial.verify(&file).is_none()
         {
             return Err(ArchiveError::InvalidRecord);
@@ -222,7 +245,7 @@ pub(crate) fn import_file(
     result
 }
 
-fn digest_file(file: &mut File, size: u64, cancel: &Cancel) -> Result<String, ArchiveError> {
+fn digest_file(file: &mut File, size: u64, cancel: &ImportControl) -> Result<String, ArchiveError> {
     file.seek(SeekFrom::Start(0))
         .map_err(|_| ArchiveError::InvalidRecord)?;
     let mut digest = Sha256::new();

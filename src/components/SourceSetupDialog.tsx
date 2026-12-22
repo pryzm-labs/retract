@@ -18,6 +18,7 @@ export function SourceSetupDialog({ context, telegramConfigured, required = fals
   const ref = useRef<HTMLDialogElement>(null);
   const [sources, setSources] = useState<ArchiveSource[]>([]);
   const [status, setStatus] = useState<DiscordImportStatus | null>(null);
+  const [xError, setXError] = useState(false);
   const [importingX, setImportingX] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sourceLookup, setSourceLookup] = useState<"loading" | "ready" | "failed">("loading");
@@ -68,6 +69,7 @@ export function SourceSetupDialog({ context, telegramConfigured, required = fals
   async function importX() {
     const generation = ++importGeneration.current;
     setBusy(true);
+    setXError(false);
     setImportingX(true);
     try {
       const scope = await api.startXImport(context);
@@ -78,8 +80,8 @@ export function SourceSetupDialog({ context, telegramConfigured, required = fals
         if (!source) throw new Error("Imported X archive could not be opened.");
         await select(source);
       }
-    } catch (error) {
-      if (generation === importGeneration.current) onError(error);
+    } catch {
+      if (generation === importGeneration.current) setXError(true);
     } finally {
       if (generation === importGeneration.current) { setBusy(false); setImportingX(false); }
     }
@@ -139,6 +141,7 @@ export function SourceSetupDialog({ context, telegramConfigured, required = fals
         <Upload size={22} /><span><strong>Import X archive</strong><small>Search archived posts offline</small></span>
       </button>
     </div>
+    {xError && <p role="alert">Couldn’t import the X archive. Check that you selected a supported X ZIP and that local archive storage is available, then try again.</p>}
     {importingX && <div role="status">Importing X archive… <button type="button" onClick={() => void api.cancelXImport(context).catch(onError)}>Cancel</button></div>}
     {progress && <div className={`discord-import-progress phase-${progress.phase}`} role="status" aria-live="polite">
       <Archive size={17} /><span><strong>{importPhase(progress.phase)}</strong><small>{processed}</small>{progress.warnings > 0 && <small>{progress.warnings.toLocaleString()} warnings</small>}</span>
