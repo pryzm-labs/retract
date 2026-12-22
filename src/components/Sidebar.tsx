@@ -21,7 +21,18 @@ import { Avatar, RoleIcon, roleLabel } from "./common";
 
 export type ChatScope = "all" | "unanswered" | "empty" | "admin" | "archive" | "direct" | "servers" | "other";
 
-const maxCategoryConversations = 1000;
+export const categoryFilters: Record<Exclude<ChatScope, "all">, (chat: ChatSummary) => boolean> = {
+  unanswered: chat => chat.conversationState === "never_replied",
+  empty: chat => chat.conversationState === "empty",
+  admin: chat => chat.capabilities.role !== "member",
+  archive: chat => chat.archived,
+  direct: chat => chat.discordNavigation?.category === "direct",
+  servers: chat => chat.discordNavigation?.category === "server",
+  other: chat => chat.discordNavigation?.category === "other"
+};
+
+export const maxCategoryConversations = 1000;
+export const categoryLimitMessage = "For categories over 1,000 conversations, search All chats or choose a single conversation.";
 
 interface SidebarProps {
   chats: ChatSummary[];
@@ -54,20 +65,25 @@ export function Sidebar({
 }: SidebarProps) {
   const lowered = chatQuery.trim().toLowerCase();
   const visibleChats = chats.filter((chat) => {
-    if (scope === "unanswered" && chat.conversationState !== "never_replied") return false;
-    if (scope === "empty" && chat.conversationState !== "empty") return false;
-    if (scope === "admin" && !["owner", "admin_with_delete", "admin_limited"].includes(chat.capabilities.role)) return false;
-    if (scope === "archive" && !chat.archived) return false;
-    if (scope === "direct" && chat.discordNavigation?.category !== "direct") return false;
-    if (scope === "servers" && chat.discordNavigation?.category !== "server") return false;
-    if (scope === "other" && chat.discordNavigation?.category !== "other") return false;
+    if (scope !== "all" && !categoryFilters[scope](chat)) return false;
     return !lowered || [chat.title, chat.discordNavigation?.groupLabel, chat.discordNavigation?.detail]
       .some(value => value?.toLowerCase().includes(lowered));
   });
-  const directCount = chats.filter(chat => chat.discordNavigation?.category === "direct").length;
-  const serverChats = chats.filter(chat => chat.discordNavigation?.category === "server");
+  const serverChats = provider === "discord" ? chats.filter(categoryFilters.servers) : [];
   const serverCount = new Set(serverChats.map(chat => chat.discordNavigation?.groupId ?? chat.discordNavigation?.groupLabel ?? refKey(chat.ref))).size;
-  const unclassifiedCount = chats.filter(chat => chat.discordNavigation?.category === "other").length;
+  const categories = provider === "discord" ? [
+    { key: "direct", icon: <MessagesSquare />, label: "Direct messages", count: chats.filter(categoryFilters.direct).length },
+    { key: "servers", icon: <Server />, label: "Servers", count: serverCount, conversations: serverChats.length },
+    { key: "other", icon: <CircleHelp />, label: "Unclassified", count: chats.filter(categoryFilters.other).length }
+  ] as const : [
+    { key: "unanswered", icon: <MessageCircleOff />, label: "No reply sent", count: chats.filter(categoryFilters.unanswered).length },
+    { key: "empty", icon: <CircleOff />, label: "Empty", count: chats.filter(categoryFilters.empty).length },
+    { key: "admin", icon: <ShieldCheck />, label: "Admin access", count: chats.filter(categoryFilters.admin).length },
+    { key: "archive", icon: <Archive />, label: "Archive", count: chats.filter(categoryFilters.archive).length }
+  ] as const;
+  // Servers display a group count, but the query sends one reference per channel.
+  const exceedsLimit = (category: typeof categories[number]) =>
+    (category.key === "servers" ? category.conversations : category.count) > maxCategoryConversations;
 
   return (
     <aside className="sidebar" aria-label="Chat navigation">
@@ -88,35 +104,12 @@ export function Sidebar({
 
       <nav className="scope-nav" aria-label="Chat scopes">
         <ScopeButton icon={<Inbox />} label="All chats" count={chats.length} active={scope === "all" && selectedChatId === null} onClick={() => { onScopeChange("all"); onSelectChat(null); }} />
-        {provider === "discord" ? <>
-          <ScopeButton icon={<MessagesSquare />} label="Direct messages" count={directCount} disabled={directCount > maxCategoryConversations} active={scope === "direct" && selectedChatId === null} onClick={() => { onScopeChange("direct"); onSelectChat(null); }} />
-          <ScopeButton icon={<Server />} label="Servers" count={serverCount} disabled={serverChats.length > maxCategoryConversations} active={scope === "servers" && selectedChatId === null} onClick={() => { onScopeChange("servers"); onSelectChat(null); }} />
-          <ScopeButton icon={<CircleHelp />} label="Unclassified" count={unclassifiedCount} disabled={unclassifiedCount > maxCategoryConversations} active={scope === "other" && selectedChatId === null} onClick={() => { onScopeChange("other"); onSelectChat(null); }} />
-          {Math.max(directCount, serverChats.length, unclassifiedCount) > maxCategoryConversations &&
-            <small id="category-limit">For categories over 1,000 conversations, search All chats or choose a single conversation.</small>}
-        </> : <><ScopeButton
-          icon={<MessageCircleOff />}
-          label="No reply sent"
-          count={chats.filter((chat) => chat.conversationState === "never_replied").length}
-          active={scope === "unanswered" && selectedChatId === null}
-          onClick={() => { onScopeChange("unanswered"); onSelectChat(null); }}
-        />
-        <ScopeButton
-          icon={<CircleOff />}
-          label="Empty"
-          count={chats.filter((chat) => chat.conversationState === "empty").length}
-          active={scope === "empty" && selectedChatId === null}
-          onClick={() => { onScopeChange("empty"); onSelectChat(null); }}
-        />
-        <ScopeButton
-          icon={<ShieldCheck />}
-          label="Admin access"
-          count={chats.filter((chat) => chat.capabilities.role !== "member").length}
-          active={scope === "admin" && selectedChatId === null}
-          onClick={() => { onScopeChange("admin"); onSelectChat(null); }}
-        />
-        <ScopeButton icon={<Archive />} label="Archive" count={chats.filter((chat) => chat.archived).length} active={scope === "archive" && selectedChatId === null} onClick={() => { onScopeChange("archive"); onSelectChat(null); }} />
-        </>}
+        {categories.map(category => (
+          <ScopeButton key={category.key} icon={category.icon} label={category.label} count={category.count}
+            disabled={exceedsLimit(category)} active={scope === category.key && selectedChatId === null}
+            onClick={() => { onScopeChange(category.key); onSelectChat(null); }} />
+        ))}
+        {categories.some(exceedsLimit) && <small id="category-limit">{categoryLimitMessage}</small>}
       </nav>
 
       <div className="sidebar-section-heading">

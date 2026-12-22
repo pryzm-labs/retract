@@ -54,6 +54,8 @@ Selected-message cleanup rechecks each frozen ID immediately before deletion and
 
 Catalog/search preserve normal and secret-chat semantics, pinned protection, media/album handling and hidden selections. Ordinary search compares timestamps across the retrieved normal and secret candidates before limiting message hydration. Secret-chat availability is limited to history known by the local session. Privacy scans follow valid continuation cursors even when TDLib omits converted messages from a page; approximate totals and unsupported link previews do not define completeness.
 
+Telegram privacy scans report the result limit only when at least one match was omitted. If some history could not be checked, the incomplete status takes precedence even when matches were omitted.
+
 ### Discord
 
 The import coordinator retains the selected regular-file descriptor, validates identity and hashes, and streams bounded records into one encrypted worker. Incomplete imports remain hidden; explicit retry uses durable checkpoints and rotates mutation authority. ZIP/schema details and quotas are in [storage](STORAGE.md#discord-data-package-profile).

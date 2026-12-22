@@ -90,6 +90,8 @@ On first launch, choose Telegram, a Discord Data Package, or an X archive. There
 
 From Telegram sign-in or first-run Telegram setup, use **Choose data source** to open an imported archive. Switching accounts or sources clears the search term and filters. An archive search stays on this Mac.
 
+Telegram and Discord category searches support up to 1,000 conversations. For larger categories, use **All chats** or select an individual conversation.
+
 ### Connect Telegram
 
 1. Sign in to [my.telegram.org](https://my.telegram.org) and open **API development tools**.
@@ -114,8 +116,6 @@ First request a package in Discord under **User Settings → Data & Privacy → 
 6. Retract verifies `/users/@me` against the archive owner before it enables cleanup. Browser-debug capture exists only in development builds for synthetic compatibility tests and is intentionally absent from release builds.
 7. Leave **Remember in macOS Keychain** off for a memory-only session. If enabled, use **Forget** in Discord connection settings to remove the saved token and clear the in-memory session.
 8. Select exact archive messages, review the frozen plan and pacing warning, type `DELETE DISCORD MESSAGES`, and complete the macOS device-owner prompt.
-
-Category searches support up to 1,000 conversations. For larger categories, use **All chats** or select an individual conversation.
 
 Discord may rate-limit a large cleanup, so completion can take a long time. Retract serializes each channel, caps cross-channel work, honors server retry deadlines and stops the current job when the wait exceeds five minutes, and never treats an uncertain request as deleted. Release builds use explicit one-way manual token entry: generic browser-debug token capture is disabled because another local process could race or observe those endpoints. The archive remains local evidence after remote deletion; removing the original ZIP or Retract's imported copy is a separate decision.
 

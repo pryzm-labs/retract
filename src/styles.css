@@ -157,7 +157,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .scope-button { width: 100%; min-height: 35px; display: grid; grid-template-columns: 19px 1fr auto; align-items: center; gap: 9px; border: 0; border-radius: 9px; background: transparent; padding: 0 9px; color: #4c5a61; text-align: left; cursor: pointer; }
 .scope-button svg { width: 16px; height: 16px; color: #6f7d83; }
 .scope-button span:nth-child(2) { font-size: 12px; font-weight: 570; }
-.scope-button:hover { background: rgba(255,255,255,.58); }
+.scope-button:enabled:hover { background: rgba(255,255,255,.58); }
+.scope-button:disabled { opacity: .6; cursor: not-allowed; }
+.scope-nav small { padding: 3px 9px; color: var(--text); line-height: 1.4; }
 .scope-button.is-active { background: linear-gradient(135deg, #dce9e5, #d7e2e0); color: #174d3f; box-shadow: inset 0 0 0 1px rgba(34,125,101,.05); }
 .scope-button.is-active svg { color: var(--green); }
 .scope-count { color: #819096; font-size: 10px; }
@@ -535,7 +537,7 @@ input:checked + .custom-checkbox { border-color: var(--green); background: var(-
   .qr-start-button small { color: #a8bdb6; }
   .auth-input { background: #20272a; }
   .account-switcher, .chat-search { background: rgba(255,255,255,.035); box-shadow: none; }
-  .scope-button:hover, .chat-row:hover { background: rgba(255,255,255,.045); }
+  .scope-button:enabled:hover, .chat-row:hover { background: rgba(255,255,255,.045); }
   .scope-button.is-active { background: linear-gradient(135deg, #2a403b, #293a3b); box-shadow: inset 3px 0 0 rgba(81,184,150,.76); }
   .chat-row.is-selected { background: linear-gradient(135deg, #2a403b, #293a3b); box-shadow: inset 3px 0 0 var(--green), inset 0 0 0 1px rgba(81,184,150,.07); }
   .runtime-pill { border-color: #4a565a; }
