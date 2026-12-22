@@ -91,7 +91,7 @@ export function createApi(transport: Transport, isDesktop: () => boolean): Retra
       const nextCursor = nullable(p.nextCursor, text);
       const completion = p.completion;
       if (completion !== "complete" && completion !== "result_limit" && completion !== "candidate_limit" && completion !== "incomplete") return invalid();
-      return { messages: records.map(projectContent), returned: records.length, truncated: completion !== "complete" || nextCursor !== null || records.length >= request.limit, completion };
+      return { messages: records.map(projectContent), returned: records.length, truncated: completion !== "complete" || nextCursor !== null, completion };
     },
     refreshChats: async (conversations, context) => {
       decodeRefs(conversations, context.scope, "conversation");

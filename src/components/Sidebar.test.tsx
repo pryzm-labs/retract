@@ -23,6 +23,17 @@ function renderDiscordSidebar(scope: Parameters<typeof Sidebar>[0]["scope"] = "a
   return { onScopeChange, navigation: within(screen.getByRole("complementary", { name: "Chat navigation" })) };
 }
 
+it("keeps all chats available when a single server exceeds the category query bound", () => {
+  const channels = Array.from({ length: 1001 }, () => chats[1]);
+  render(<Sidebar chats={channels} selectedChatId={null} scope="all" chatQuery="" accountLabel="Ada Example" provider="discord"
+    pendingRemovalChatIds={new Set()} onChatQueryChange={() => {}} onSelectChat={() => {}} onScopeChange={() => {}}
+    onOpenSettings={() => {}} onOpenSources={() => {}} />);
+  const scopes = within(screen.getByRole("navigation", { name: "Chat scopes" }));
+  expect(scopes.getByRole("button", { name: "Servers 1" })).toBeDisabled();
+  expect(scopes.getByRole("button", { name: "All chats 1001" })).toBeEnabled();
+  expect(scopes.getByText(/1,000 conversations/)).toBeVisible();
+});
+
 it("groups Discord conversations and replaces Telegram scopes with useful Discord filters", () => {
   const { onScopeChange, navigation } = renderDiscordSidebar();
   const chatList = within(navigation.getByLabelText("Chats"));

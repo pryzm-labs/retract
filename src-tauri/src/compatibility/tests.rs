@@ -246,6 +246,25 @@ fn focused_blocked_search_releases_runtime_and_late_cancel_preserves_newer_read(
 }
 
 #[test]
+fn admitted_search_rejects_foreign_conversation_before_querying() {
+    use super::fixtures::*;
+    tauri::async_runtime::block_on(async {
+        let directory = tempfile::tempdir().unwrap();
+        let active = context("syntheticContext");
+        let io = Arc::new(SyntheticIo::new(active.clone()));
+        let harness = synthetic(directory.path(), io.clone());
+        let foreign = &fixture()["dirtyRefs"][0];
+        let request = json!({"contractVersion":2,"context":active,"payload":{"query":"","conversations":[foreign],"filters":null,"limit":500}});
+        let flight = harness.service.prepare_search(request).unwrap();
+        assert_eq!(
+            harness.service.run_search(flight).await.unwrap_err().code,
+            retract_domain::ErrorCode::ScopeMismatch
+        );
+        assert!(io.calls.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
 fn focused_admitted_unpolled_search_is_cancelled_and_client_state_is_bounded() {
     use super::fixtures::*;
     tauri::async_runtime::block_on(async {

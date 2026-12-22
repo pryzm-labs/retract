@@ -187,24 +187,24 @@ impl ApplicationQuery for DiscordApplicationQuery {
                     .map_err(|_| safe(ErrorCode::ScopeMismatch))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut cursor = None;
         let mut items = Vec::new();
+        let mut archive_request = ArchiveSearch {
+            scope: context.scope.clone(),
+            text: request.query,
+            kinds: filters.content_kinds,
+            conversations: selected,
+            privacy_only: filters.privacy_scan,
+            author: Some(self.owner_actor),
+            before: filters.max_date,
+            after: filters.min_date,
+            cursor: None,
+            limit: 0,
+        };
         loop {
             if *changes.borrow_and_update() != generation {
                 return Err(search_superseded());
             }
-            let archive_request = ArchiveSearch {
-                scope: context.scope.clone(),
-                text: request.query.clone(),
-                kinds: filters.content_kinds.clone(),
-                conversations: selected.clone(),
-                privacy_only: filters.privacy_scan,
-                author: Some(self.owner_actor),
-                before: filters.max_date,
-                after: filters.min_date,
-                cursor,
-                limit: (request.limit - items.len() as u32).min(200),
-            };
+            archive_request.limit = (request.limit - items.len() as u32).min(200);
             // Dropping this read future closes its receiver. The worker can
             // skip a queued read; already executing SQLite work finishes safely.
             let page = {
@@ -234,7 +234,7 @@ impl ApplicationQuery for DiscordApplicationQuery {
                     next_cursor: page.next_cursor,
                 });
             }
-            cursor = page.next_cursor;
+            archive_request.cursor = page.next_cursor;
         }
     }
 

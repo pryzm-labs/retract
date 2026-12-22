@@ -63,6 +63,11 @@ describe("record validation through the actual search and job adapters", () => {
       expect(tokens[2].clientId).not.toBe(tokens[0].clientId);
     } finally { vi.unstubAllGlobals(); }
   });
+  it("respects a complete terminal page exactly at the requested limit", async () => {
+    vi.mocked(invoke).mockResolvedValue(response());
+    const page = await api.search({ query: "", conversations: [], chatKinds: [], contentKinds: [], direction: "any", excludePinned: false, limit: 1 }, lifecycleContext);
+    expect(page).toMatchObject({ returned: 1, truncated: false, completion: "complete" });
+  });
   it.each(["candidate_limit", "incomplete"])("focused preserves %s coverage below the result limit", async completion => {
     vi.mocked(invoke).mockResolvedValue({ ...response(), payload: { ...response().payload, completion } });
     expect(await search()).toMatchObject({ returned: 1, truncated: true, completion });

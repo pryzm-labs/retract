@@ -115,6 +115,23 @@ describe("provider foundation lifecycle migration gate", () => {
     await expect(api.bootstrapSnapshot()).rejects.toThrow();
   });
 
+  it("continues reconciling jobs after an archive switch is rejected", async () => {
+    let rejected = false;
+    const transport = installTransport({ jobs: [fixture.job], poll: async () => rejected ? [{ ...fixture.job, status: "completed" }] : [fixture.job] });
+    const base = transport.getMockImplementation()!;
+    transport.mockImplementation((command, args) => {
+      if (command === "select_archive_v2") {
+        rejected = true;
+        return Promise.reject(new Error("Busy"));
+      }
+      return base(command, args);
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch data source" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Saved X archive/ }));
+    await waitFor(() => expect(transport.mock.calls.some(([command]) => command === "refresh_chats_v2")).toBe(true), { timeout: 3000 });
+  });
+
   it("opens X archives as searchable read-only sources", async () => {
     installTransport({ context: xContext });
     render(<App />);
