@@ -113,8 +113,10 @@ impl DiscordRemediationIo {
         query: Arc<dyn QuerySource>,
         session: Arc<DiscordSessionOwner>,
     ) -> Result<Self, SafeError> {
-        let delete =
-            Arc::new(DiscordDeleteClient::production().map_err(|_| safe(ErrorCode::Transient))?);
+        let delete = Arc::new(
+            DiscordDeleteClient::production(session.rate_limits(&owner_user_id))
+                .map_err(|_| safe(ErrorCode::Transient))?,
+        );
         Self::new(context, owner_user_id, query, session, delete)
     }
 

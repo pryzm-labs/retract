@@ -139,7 +139,7 @@ enum RetryDeadline {
 }
 
 #[derive(Default)]
-struct RateLimits {
+pub(super) struct RateLimits {
     global: Option<RetryDeadline>,
     channels: HashMap<String, RetryDeadline>,
 }
@@ -186,24 +186,35 @@ pub(crate) struct DiscordDeleteClient {
     channel_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     channel_deadlines: Mutex<HashMap<String, Instant>>,
     account_deadline: Mutex<Option<Instant>>,
-    rate_limits: Mutex<RateLimits>,
+    rate_limits: Arc<Mutex<RateLimits>>,
     concurrency: Semaphore,
 }
 
 impl DiscordDeleteClient {
-    pub(crate) fn production() -> Result<Self, DiscordDeleteError> {
-        Self::new(DISCORD_API, Duration::from_millis(1500), true)
+    pub(super) fn production(
+        rate_limits: Arc<Mutex<RateLimits>>,
+    ) -> Result<Self, DiscordDeleteError> {
+        Self::new(DISCORD_API, Duration::from_millis(1500), true, rate_limits)
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(base: &str) -> Result<Self, DiscordDeleteError> {
-        Self::new(base, Duration::ZERO, false)
+        Self::for_test_with_limits(base, Arc::default())
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test_with_limits(
+        base: &str,
+        rate_limits: Arc<Mutex<RateLimits>>,
+    ) -> Result<Self, DiscordDeleteError> {
+        Self::new(base, Duration::ZERO, false, rate_limits)
     }
 
     fn new(
         base: &str,
         minimum_channel_interval: Duration,
         https_only: bool,
+        rate_limits: Arc<Mutex<RateLimits>>,
     ) -> Result<Self, DiscordDeleteError> {
         let base = url::Url::parse(base).map_err(|_| DiscordDeleteError::InvalidTarget)?;
         if (https_only && base.scheme() != "https")
@@ -214,6 +225,7 @@ impl DiscordDeleteClient {
         }
         let client = reqwest::Client::builder()
             .https_only(https_only)
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .user_agent("Retract/0.1")
             .build()
@@ -235,7 +247,7 @@ impl DiscordDeleteClient {
             channel_locks: Mutex::new(HashMap::new()),
             channel_deadlines: Mutex::new(HashMap::new()),
             account_deadline: Mutex::new(None),
-            rate_limits: Mutex::default(),
+            rate_limits,
             concurrency: Semaphore::new(4),
         })
     }
@@ -445,7 +457,7 @@ impl DiscordDeleteClient {
         }
     }
 
-    async fn check_rate_limit(
+    pub(super) async fn check_rate_limit(
         &self,
         channel: &str,
         cancelled: &AtomicBool,
