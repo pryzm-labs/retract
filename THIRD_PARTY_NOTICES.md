@@ -20,27 +20,27 @@ SQLCipher uses the statically linked OpenSSL source supplied by `openssl-src` 30
 
 ## Discord remediation dependencies
 
-Discord identity/deletion HTTPS uses `reqwest` 0.12.28 with rustls rather than native TLS. Development-only isolated Chromium/Firefox protocol capture uses `tokio-tungstenite` 0.30.0. The native ZIP picker uses `tauri-plugin-dialog` 2.8.4 and `rfd` 0.17.2; Unix regular-file opening uses `libc` 0.2.191. Their declared licenses are MIT, Apache-2.0, or the stated MIT/Apache-2.0 alternatives. The exact registry checksums are frozen in `src-tauri/Cargo.lock`:
+Discord identity/deletion HTTPS uses `reqwest` 0.12.28 with rustls rather than native TLS. Development-only isolated Chromium/Firefox protocol capture uses `tokio-tungstenite` 0.30.0. The native ZIP picker uses `tauri-plugin-dialog` 2.9.0 and `rfd` 0.18.0; Unix regular-file opening uses `libc` 0.2.191. Their declared licenses are MIT, Apache-2.0, or the stated MIT/Apache-2.0 alternatives. The exact registry checksums are frozen in `src-tauri/Cargo.lock`:
 
 | Package | Version | Cargo registry checksum (SHA-256) |
 | --- | --- | --- |
 | reqwest | 0.12.28 | `eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147` |
 | tokio-tungstenite | 0.30.0 | `17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71` |
-| tauri-plugin-dialog | 2.8.4 | `ce0fb9c2b6d34a9720627ed930ebc8af26f61e648695aecaeb03d5c33c5896f5` |
-| rfd | 0.17.2 | `20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220` |
+| tauri-plugin-dialog | 2.9.0 | `96f4dcf1a6c6009f4a58928e8a523b95465e982d12c58db054a1ea7c6c8e1a0f` |
+| rfd | 0.18.0 | `c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93` |
 | libc | 0.2.191 | `65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a` |
 
 `rfd` includes platform-specific file-dialog implementations and a Windows `windows-sys` 0.61.2 dependency; the default Linux backend uses GTK3. The asynchronous runtime uses Tokio 1.54.1 (MIT), registry checksum `b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3`.
 
 No browser binary is bundled. Release builds use manual token entry and disable browser-debug capture. The development compatibility harness discovers an installed browser and uses a fresh temporary profile with synthetic credentials.
 
-Frontend icons use `lucide-react` 1.74.0 (ISC). Development tools include `@vitejs/plugin-react` 6.3.0, Vite 8.3.8 and Vitest 5.1.0 (MIT). Their resolved graph includes Rolldown 1.2.18 and its optional platform bindings, `@oxc-project/types` 0.156.0, PostCSS 8.5.32 and aligned Vitest mocker/spy packages. Exact tarball URLs and integrity digests are frozen in `package-lock.json`; dependency lifecycle scripts are disabled during the container installation.
+Frontend icons use `lucide-react` 1.94.0 (ISC). Development tools include `@vitejs/plugin-react` 6.3.1, Vite 8.4.4 and Vitest 5.1.2 (MIT). Their resolved graph includes Rolldown 1.5.1 and its optional platform bindings, `@oxc-project/types` 0.163.0, PostCSS 8.5.35 and aligned Vitest mocker/spy packages. Exact tarball URLs and integrity digests are frozen in `package-lock.json`; dependency lifecycle scripts are disabled during the container installation.
 
 Other dependencies and their resolved versions are recorded in `package-lock.json` and the Cargo lockfiles. Their licenses remain the property of their respective authors.
 
-## ZIP reader 9.5.0
+## ZIP reader 9.8.2
 
-`crates/discord-archive` pins `zip = "=9.5.0"` (MIT), with defaults disabled and only `deflate-flate2-zlib-rs` enabled. The resolved codec chain is `zip` → `flate2` → `zlib-rs` (Rust allocator); stored entries require no codec. The application permits only stored (0) and deflate (8). AES encryption and bzip2, deflate64, LZMA, PPMd, XZ and Zstandard features are not enabled. The ZIP library includes legacy ZipCrypto code and its mandatory constant_time_eq and zeroize dependencies. Retract rejects encryption flags and metadata before opening entries. Retract reads entries without calling extraction APIs; the ZIP dependency also includes Unix extraction support through `nix` and Windows filesystem support through `windows-sys`, which Retract does not invoke. `getrandom` 0.4.3 is a mandatory ZIP dependency used for random extraction-staging directory names; indexed archive reads do not call that extraction path. The lockfile also records its target-specific EFI and wasm/JavaScript dependencies.
+`crates/discord-archive` pins `zip = "=9.8.2"` (MIT), with defaults disabled and only `deflate-flate2-zlib-rs` enabled. The resolved codec chain is `zip` → `flate2` → `zlib-rs` (Rust allocator); stored entries require no codec. The application permits only stored (0) and deflate (8). AES encryption and bzip2, deflate64, LZMA, PPMd, XZ and Zstandard features are not enabled. The ZIP library includes legacy ZipCrypto code and its mandatory constant_time_eq and zeroize dependencies. Retract rejects encryption flags and metadata before opening entries. Retract reads entries without calling extraction APIs; the ZIP dependency also includes Unix extraction support through `nix` and Windows filesystem support through `windows-sys`, which Retract does not invoke. `getrandom` 0.4.3 is a mandatory ZIP dependency used for random extraction-staging directory names; indexed archive reads do not call that extraction path. The lockfile also records its target-specific EFI and wasm/JavaScript dependencies.
 
 Resolved Cargo package checksums for the complete ZIP dependency subtree across all lockfile targets (including build-time proc macros and target-specific packages):
 
@@ -75,9 +75,9 @@ Resolved Cargo package checksums for the complete ZIP dependency subtree across 
 | wasm-bindgen-shared | 0.2.130 | `3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e` |
 | windows-link | 0.2.1 | `f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5` |
 | windows-sys | 0.61.2 | `ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc` |
-| zeroize | 1.9.1 | `e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879` |
+| zeroize | 1.9.2 | `85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa` |
 | zeroize_derive | 1.5.0 | `3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328` |
-| zip | 9.5.0 | `0700e6c427aff64acdbf02e85fbfd946c2ee12319d1af013092f3a2178914ff8` |
+| zip | 9.8.2 | `2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce` |
 | zlib-rs | 0.6.7 | `34b31d188d9d685a4f9c7b46d6e36631b07058d2cfe190267adce54dc230bf12` |
 
 Registry package versions and checksums, including the other parser dependencies, are frozen in [`crates/discord-archive/Cargo.lock`](crates/discord-archive/Cargo.lock). Project checks run offline in Docker with `--locked`.
@@ -88,4 +88,4 @@ The library's local-header lookup checks the signature and computes payload offs
 
 This policy deliberately rejects ZIP64 (including contradictory sentinels/extra fields), data descriptors, prefixes/gaps, multi-disk archives, Unicode path overrides and non-ASCII entry names. ASCII case collisions, dot/space suffixes and file/directory conflicts fail closed. Unicode normalization support and additional ZIP variants require an explicit review after format evidence. ZIP64 rejection means classic ZIP's 65,534-entry representable policy limit can bind before the 100,000-entry ceiling. The supported JSON profile and its limits are recorded in the synthetic Discord fixture manifest.
 
-The backend lockfile uses flate2 1.1.11, crc32fast 1.5.0 and indexmap 2.14.0 while the standalone parser lockfile resolves the versions above. Both use zip 9.5.0 and zlib-rs 0.6.7 with only the reviewed deflate feature. The backend also enables flate2's default Rust backend, resolving miniz_oxide 0.9.1 (MIT/Zlib/Apache-2.0), checksum `b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c`; PNG independently retains miniz_oxide 0.8.9. The ZIP subtree licenses are MIT, Apache-2.0/MIT alternatives, BSD-2-Clause for nix, CC0-1.0/MIT-0/Apache-2.0 alternatives for constant_time_eq, and Zlib for zlib-rs; the full parser graph also includes the Unicode-3.0 component of unicode-ident's license.
+The backend lockfile uses flate2 1.1.11, crc32fast 1.5.0 and indexmap 2.14.0 while the standalone parser lockfile resolves the versions above. Both use zip 9.8.2 and zlib-rs 0.6.7 with only the reviewed deflate feature. The backend also enables flate2's default Rust backend, resolving miniz_oxide 0.9.1 (MIT/Zlib/Apache-2.0), checksum `b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c`; PNG independently retains miniz_oxide 0.8.9. The ZIP subtree licenses are MIT, Apache-2.0/MIT alternatives, BSD-2-Clause for nix, CC0-1.0/MIT-0/Apache-2.0 alternatives for constant_time_eq, and Zlib for zlib-rs; the full parser graph also includes the Unicode-3.0 component of unicode-ident's license.

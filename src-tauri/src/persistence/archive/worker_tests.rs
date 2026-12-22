@@ -204,18 +204,18 @@ fn worker_open_runs_off_runtime_and_retains_repository_lock() {
     let fixture = Fixture::new();
     let path = fixture.path.clone();
     runtime().block_on(async {
-        let timer = Arc::new(AtomicBool::new(false));
-        let seen = timer.clone();
+        let (started, opening_started) = tokio::sync::oneshot::channel();
+        let (tick_done, timer) = std::sync::mpsc::channel();
         let tick = tokio::spawn(async move {
+            opening_started.await.unwrap();
             tokio::time::sleep(Duration::from_millis(20)).await;
-            seen.store(true, Ordering::Release);
+            tick_done.send(()).unwrap();
         });
         let opening = ArchiveService::open(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            assert!(
-                timer.load(Ordering::Acquire),
-                "opening store blocked the Tokio timer"
-            );
+            started.send(()).unwrap();
+            timer
+                .recv_timeout(Duration::from_secs(5))
+                .expect("opening store blocked the Tokio timer");
             ArchiveStore::open(path, key(), validators())
         });
         let service = opening.await.unwrap();
